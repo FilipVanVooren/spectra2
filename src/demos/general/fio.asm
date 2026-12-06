@@ -202,8 +202,7 @@ main.readfile.check:
         ; Error handler
         ;------------------------------------------------------     
 file.error:        
-        mov   @iostat,tmp0          ; Get status byte
-        srl   tmp0,8                ; Right align VDP PAB 1 status byte
+        mov   @iostat,tmp0          ; Get the status code of the DSR
         ci    tmp0,io.err.eof       ; EOF reached ?
         jeq   eof_reached           ; All good. File closed by DSRLNK 
         

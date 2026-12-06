@@ -38,7 +38,7 @@
 *  R1 = LSB contains File type/mode
 *--------------------------------------------------------------
 *  Output:
-*  tmp0     = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 ********|*****|*********************|**************************
@@ -84,7 +84,7 @@ xfile.open:
 *  R0 = Address of PAB in VDP RAM
 *--------------------------------------------------------------
 *  Output:
-*  tmp0 LSB = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 ********|*****|*********************|**************************
@@ -129,7 +129,7 @@ xfile.close:
 *  R0 = Address of PAB in VDP RAM
 *--------------------------------------------------------------
 *  Output:
-*  tmp0 LSB = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 ********|*****|*********************|**************************
@@ -174,7 +174,7 @@ xfile.delete:
 *  R0 = Address of PAB in VDP RAM
 *--------------------------------------------------------------
 *  Output:
-*  tmp0     = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 ********|*****|*********************|**************************
@@ -204,7 +204,7 @@ file.record.read:
 *  R0 = Address of PAB in VDP RAM
 *--------------------------------------------------------------
 *  Output:
-*  tmp0     = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 ********|*****|*********************|**************************
@@ -242,7 +242,7 @@ file.record.write:
 *  R0 = Address of PAB in VDP RAM
 *--------------------------------------------------------------
 *  Output:
-*  tmp0     = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 ********|*****|*********************|**************************
@@ -301,7 +301,7 @@ file.status:
 *  @fh.offsetopcode = >40  Data buffer in CPU RAM
 *--------------------------------------------------------------
 *  Output:
-*  tmp0     = Copy of VDP PAB byte 1 after operation
+*  tmp0 LSB = DSR status code (VDP PAB byte 1 bits 5-7), right aligned
 *  tmp1 LSB = Copy of VDP PAB byte 5 after operation
 *  tmp2 LSB = Copy of status register after operation
 *--------------------------------------------------------------
@@ -360,7 +360,7 @@ _file.record.fop:
         ;------------------------------------------------------
         blwp  @dsrlnk               ; Call DSRLNK
               data >8               ; \ i  p0 = >8 (DSR)
-                                    ; / o  r0 = Copy of VDP PAB byte 1  
+                                    ; / o  status in VDP PAB byte 1
         jmp  _file.record.fop.pab   ; Return PAB to caller
 
         ;------------------------------------------------------
@@ -387,10 +387,22 @@ _file.record.fop.pab:
         bl    @xvgetb               ; VDP read PAB status byte into tmp0
         mov   tmp0,tmp1             ; Move to destination
 *--------------------------------------------------------------
-* Get PAB byte 1 from VDP ram into tmp0 (status)
-*--------------------------------------------------------------        
-        mov   r0,tmp0               ; VDP PAB byte 1 (status) 
-                                    ; as returned by DSRLNK                                    
+* Get PAB byte 1 from VDP ram into tmp0 (status code)
+*--------------------------------------------------------------
+; The status is read from the PAB itself, not from what DSRLNK left
+; in a register: a DSR that reports an error by returning without
+; "INCT R11" makes dsrlnk continue its scan of the DSR chain, and it
+; then ends up reporting error 0 (bad device name) instead of the
+; code the DSR wrote. Reading the PAB always gives the real code.
+;
+; The opcode and mode bytes are rewritten for every operation, so the
+; status byte starts out clean: bits 5-7 hold this operation's result.
+        mov   @fh.pab.ptr,tmp0      ; Get VDP address of current PAB
+        inc   tmp0                  ; Get address of VDP PAB byte 1
+        bl    @xvgetb               ; VDP read PAB status byte into tmp0
+
+        andi  tmp0,>00e0            ; Only bits 5-7 are the status code
+        srl   tmp0,5                ; Right justify the status code
 *--------------------------------------------------------------
 * Exit
 *--------------------------------------------------------------
@@ -401,13 +413,11 @@ _file.record.fop.pab:
 ;       coc   @wbit2,tmp2           ; Equal bit set?
 ;       jeq   my_file_io_handler    ; Yes, IO error occured
 ;
-; Then look for further details in the copy of VDP PAB byte 1
-; in register tmp0, bits 13-15
+; Then look for details in the status code of VDP PAB byte 1, which
+; is returned right aligned in tmp0:
 ;
-;       srl   tmp0,8                ; Right align (only for DSR type >8
-;                                   ; calls, skip for type >A subprograms!)
 ;       ci    tmp0,io.err.<code>    ; Check for error pattern
-;       jeq   my_error_handler      
+;       jeq   my_error_handler
 *--------------------------------------------------------------
 _file.record.fop.exit:
         mov   *stack+,r11           ; Pop R11

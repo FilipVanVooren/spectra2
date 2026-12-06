@@ -277,7 +277,9 @@ dsrlnk.error.nodsr_found:
         lwpi  dsrlnk.dsrlws         ; No DSR found, restore workspace
 dsrlnk.error.devicename_invalid:
         clr   r1                    ; clear flag for error 0 = bad device name
-dsrlnk.error.io_error:        
+dsrlnk.error.io_error:
+        clr   @dsrlnk.savcru        ; Do not reuse a DSR entry that reported an
+                                    ; error: the next call scans again.
         swpb  r1                    ; put error in hi byte
         movb  r1,*r13               ; store error flags in callers r0
         socb  @hb$20,r15            ; \ Set equal bit in copy of status register
@@ -306,7 +308,8 @@ dsrlnk.error.io_error:
 *   all devices again.
 *
 *   Expects dsrlnk.savver, @dsrlnk.savent, @dsrlnk.savcru to be
-*   set by previous DSRLNK call.
+*   set by previous DSRLNK call. An error clears @dsrlnk.savcru, so
+*   the operation after a failure scans the cards again.
 ********|*****|*********************|**************************
 dsrlnk.reuse:
         data  dsrlnk.dsrlws         ; dsrlnk workspace
@@ -337,8 +340,11 @@ dsrlnk.reuse.init:
         sbo   >00                   ; Open card/device ROM
 
         cb    @>4000,@dsrlnk.$aa00  ; Valid identifier found?
-        jne   dsrlnk.error.nodsr_found
-                                    ; No, error code 0 = Bad Device name
+        jne   dsrlnk.error.nodsr_found_off
+                                    ; No, error code 0 = Bad Device name. The
+                                    ; "_off" entry turns the ROM off again:
+                                    ; leaving it on hides the ROM of any other
+                                    ; card from the next scan.
                                     ; The above jump may happen only in case of
                                     ; either card hardware malfunction or if
                                     ; there are 2 cards opened at the same time.
