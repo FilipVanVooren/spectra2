@@ -189,9 +189,16 @@
     .endif
 
     .ifndef skip_real_keyboard
+*       Flat conditionals (xas99pi mishandles nested .ifeq/.else):
+*       exactly one of the three is assembled, selected by
+*       rom0_kscan_on: 2 = sampled engine, 1 = ROM KSCAN, 0 = realkb.
+      .ifge rom0_kscan_on,2
+        copy  "keyb_engine.asm"          ; Sampled per-key engine (=2)
+      .endif
       .ifeq rom0_kscan_on,1
         copy  "keyb_rkscan.asm"          ; Use ROM#0 OS monitor KSCAN
-      .else
+      .endif
+      .ifeq rom0_kscan_on,0
         copy  "keyb_real.asm"            ; Real Keyboard support
       .endif
     .endif

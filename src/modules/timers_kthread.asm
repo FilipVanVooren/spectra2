@@ -38,9 +38,15 @@ kthread_kb
     .ifdef skip_real_keyboard
 *       <<skipped>>
     .else
+*       Flat conditionals (xas99pi mishandles nested .ifeq/.else);
+*       exactly one scan entry is assembled, per rom0_kscan_on.
+      .ifge rom0_kscan_on,2
+        bl    @kbscan               ; Sampled per-key engine (=2)
+      .endif
       .ifeq rom0_kscan_on,1
         bl    @rkscan               ; Scan full keyboard with ROM#0 KSCAN
-      .else
+      .endif
+      .ifeq rom0_kscan_on,0
         bl    @realkb               ; Scan full keyboard
       .endif
     .endif
