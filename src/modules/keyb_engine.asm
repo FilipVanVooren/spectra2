@@ -144,7 +144,7 @@ kbe.scan:
 !       dec   tmp0                      ; sample 2: key contacts need
         jne   -!                        ; milliseconds to settle; the ROM
         bl    @kbsample                 ; blocks ~5 ms per transition the
-        bl    @kbsample                 ; same way. Sample 2 confirms.
+                                        ; same way. Sample 2 confirms.
 kbe.scan.nodelay:
         bl    @kbshim                   ; ROM-compatible delivery shim
         mov   *stack+,tmp0              ; Pop tmp0
@@ -160,6 +160,15 @@ kbe.scan.nodelay:
 *  B *R11. Uses r0/r1 (free per registers.equ), tmp0-tmp4, r12.
 ********|*****|*********************|**************************
 kbsample:
+        dect  stack
+        mov   r11,*stack                ; Save kbe.scan's continuation: the
+                                        ; three bl @kbe.bitword calls below
+                                        ; clobber R11 (BL semantics), so it
+                                        ; must be restored before the exit's
+                                        ; B *R11 - without this the return
+                                        ; jumps to the last bl's continuation
+                                        ; and kbsample loops forever (measured:
+                                        ; boot hang, PC cycling >6110->>616A).
         ;-------------------------------------------------------
         ; Modifier state (realkb's sequence, verbatim), snapshotted
         ; active-high into kbmods. Table priority at event time is
@@ -295,6 +304,7 @@ kbsample.nopend:
         mov   tmp1,@kbprev+2
         mov   @kbcur+4,tmp1
         mov   tmp1,@kbprev+4
+        mov   *stack+,r11               ; Restore kbe.scan's continuation
         b     *r11                      ; Return (R11 = kbe.scan's cont.)
 
 *---------------------------------------------------------------
@@ -408,7 +418,10 @@ kbe.down.push:
         mov   @kbmods,tmp3
         sla   tmp3,8
         a     tmp1,tmp3                 ; | position j
-        inc   tmp2
+        ai    tmp2,2                    ; Next word: entry is {code, mods|j},
+                                        ; 4 bytes - INC would land odd and
+                                        ; clobber the code word (measured:
+                                        ; queue read back the mods|j word)
         mov   tmp3,*tmp2                ; mods<<8 | j word
 kbe.down.exit:
         b     *r11
@@ -450,6 +463,12 @@ kbshim:
         sla   tmp1,2
         a     tmp1,tmp4                 ; Entry address
         mov   *tmp4,tmp2                ; Event code word
+        mov   @kbqh,tmp1                ; Reload head: the SLA above shifted
+                                        ; the register, so increment it now
+                                        ; (INC on head*4 wrapped head to 0
+                                        ; for any head>0 - measured: head
+                                        ; ping-ponged 0<->1, re-delivering
+                                        ; the same events forever)
         inc   tmp1
         ci    tmp1,3
         jlt   kbshim.hw
