@@ -85,12 +85,11 @@
 * Stevie's build), and multi-key held semantics in the shim (kbhold
 * tracks the most recent confirmed key; the queue preserves the rest).
 *
-* Compatibility alias rkscan = kbscan is defined at the END of this
-* file (xas99pi resolves symbols in order): Stevie's fm.resume.asm
-* calls @rkscan directly (boot-time held-key check for the RESUME
-* skip); with this engine selected, rkscan is not assembled, so the
-* alias keeps fm.resume's "scan once, read ANYKEY" contract working
-* (kbscan samples, and the shim sets ANYKEY on a delivery frame).
+* The resident `kbscan` stub the kernel thread calls (and the rkscan
+* alias for Stevie's fm.resume) live on the consumer side - Stevie's
+* ram.resident carries them (rom0_kscan_on = 2). This module holds
+* only the engine body, placed in a spare bank by the consumer's
+* bank file (stevie_b9.asm).
 
 *---------------------------------------------------------------
 * Engine state (scratchpad >8342->836D, zeroed by runlib)
@@ -117,30 +116,36 @@ kbe.delay.count       equ  700          ; ~2.8 ms at 3 MHz (DEC/JNE loop);
                                         ; against the hold/gap probe matrix.
 
 *---------------------------------------------------------------
-* kbscan - Engine entry, called from the kernel thread
+* kbe.scan - Engine entry (resident kbscan stub farjumps here)
 *---------------------------------------------------------------
-*  BL   @KBSKAN
+*  BL   @KBE.SCAN
 *---------------------------------------------------------------
-*  Called once per VDP frame from the kernel thread, in place of
-*  RKSCAN/REALKB. Takes sample 1, takes sample 2 when a transition is
-*  in progress (bounded settle delay), then mirrors the ROM-compatible
-*  shim. Returns with B *R11. Clobbers tmp0-tmp4, r0-r2, r12; leaves
-*  r13-r15 untouched.
+*  Engine entry. Placed by the consumer: Stevie assembles this
+*  module into a spare bank (bank 9) and calls it from the kernel
+*  thread through a small resident farjump stub (the engine body is
+*  too large for the resident region - see stevie
+*  WIP-keyboard-timing.md §12). The stub is the resident `kbscan`
+*  entry the kernel thread calls; it farjumps here and the farjump
+*  stack restores the caller's bank on return, so this routine must
+*  return with B *R11 (R11 = the farjump return trampoline at entry).
+*  Takes sample 1, takes sample 2 when a transition is in progress
+*  (bounded settle delay), then mirrors the ROM-compatible shim.
+*  Clobbers tmp0-tmp4, r0-r2, r12; leaves r13-r15 untouched.
 ********|*****|*********************|**************************
-kbscan:
+kbe.scan:
         dect  stack
         mov   r11,*stack                ; Save return address
         dect  stack
         mov   tmp0,*stack               ; Save tmp0
         bl    @kbsample                 ; Sample 1
         mov   @kbspend,tmp0             ; Transition in progress?
-        jeq   kbscan.nodelay
+        jeq   kbe.scan.nodelay
         li    tmp0,kbe.delay.count      ; Bounded settle delay before
 !       dec   tmp0                      ; sample 2: key contacts need
         jne   -!                        ; milliseconds to settle; the ROM
         bl    @kbsample                 ; blocks ~5 ms per transition the
         bl    @kbsample                 ; same way. Sample 2 confirms.
-kbscan.nodelay:
+kbe.scan.nodelay:
         bl    @kbshim                   ; ROM-compatible delivery shim
         mov   *stack+,tmp0              ; Pop tmp0
         mov   *stack+,r11               ; Pop r11
@@ -151,7 +156,7 @@ kbscan.nodelay:
 *---------------------------------------------------------------
 *  BL   @KBSAMPLE
 *---------------------------------------------------------------
-*  Entered from kbscan with R11 = kbscan's continuation; returns with
+*  Entered from kbe.scan with R11 = kbe.scan's continuation; returns with
 *  B *R11. Uses r0/r1 (free per registers.equ), tmp0-tmp4, r12.
 ********|*****|*********************|**************************
 kbsample:
@@ -290,7 +295,7 @@ kbsample.nopend:
         mov   tmp1,@kbprev+2
         mov   @kbcur+4,tmp1
         mov   tmp1,@kbprev+4
-        b     *r11                      ; Return (R11 = kbscan's cont.)
+        b     *r11                      ; Return (R11 = kbe.scan's cont.)
 
 *---------------------------------------------------------------
 * kbe.bitword - Debounce 16 positions of one word
@@ -520,8 +525,3 @@ kbe.ctrl:
         data  >9692,>86b4,>b795,>8a8D
         data  >8294,>87b5,>b698,>888E
         data  >9a91,>81b1,>b090,>9cBB
-
-*---------------------------------------------------------------
-* Compatibility alias (see header): fm.resume calls @rkscan.
-*---------------------------------------------------------------
-rkscan  equ   kbscan                     ; fm.resume compatibility alias

@@ -190,11 +190,12 @@
 
     .ifndef skip_real_keyboard
 *       Flat conditionals (xas99pi mishandles nested .ifeq/.else):
-*       exactly one of the three is assembled, selected by
-*       rom0_kscan_on: 2 = sampled engine, 1 = ROM KSCAN, 0 = realkb.
-      .ifge rom0_kscan_on,2
-        copy  "keyb_engine.asm"          ; Sampled per-key engine (=2)
-      .endif
+*       2 = sampled engine (the consumer places the engine body in a
+*           spare bank and provides the resident `kbscan` stub the
+*           kernel thread calls - the engine body is too large for
+*           the resident region, see stevie WIP-keyboard-timing.md
+*           §12; spectra2 standalone builds use 0/1),
+*       1 = ROM KSCAN, 0 = realkb.
       .ifeq rom0_kscan_on,1
         copy  "keyb_rkscan.asm"          ; Use ROM#0 OS monitor KSCAN
       .endif
